@@ -1,68 +1,74 @@
 # PyEvoLag
 
-PyEvoLag 用 Git 历史分析 Python 项目中的函数演化、代码复杂度和测试变更。实验先在 Requests 上验证，再扩展至 Flask 和 Click。
+PyEvoLag 从 Git 历史中追踪 Python 函数的演化，分析函数复杂度如何变化，以及源码变更时测试是否同步更新。它沿第一父链读取提交，将函数事件与月末快照写入 SQLite，并导出 CSV 表格和 SVG、PNG 图表。
 
-当前可安装公共数据协议，并运行内存样例与契约测试。真实仓库分析和实验导出仍在开发中。
+[查看三库对比](docs/checkpoints/A07/comparison.csv) · [Requests 实验包](docs/checkpoints/requests-v2/) · [Flask 和 Click 实验包](docs/checkpoints/A07/) · [实验核验脚本](experiments/validation/)
 
-## 安装开发环境
+## 实验结果
 
-在 Windows x64 上使用 Git 和 CPython 3.12。首次获取项目可运行以下命令。已有仓库时直接进入项目根目录。
+研究窗口覆盖 2023 年 1 月至 2025 年 12 月（UTC）。三个仓库各有 36 个月末快照。下表保留分子和分母，方便对照样本量。
 
-```powershell
-git clone --branch main https://github.com/nywj07/PyEvoLag.git
+| 仓库 | 源码与测试同步变更 | 后续三步内命中对应测试（Lag-3） |
+| --- | ---: | ---: |
+| [Requests](docs/checkpoints/requests-v2/cochange.csv) | 13/46（28.3%） | 2/33（6.1%） |
+| [Flask](docs/checkpoints/A07/flask/cochange.csv) | 32/81（39.5%） | 1/48（2.1%） |
+| [Click](docs/checkpoints/A07/click/cochange.csv) | 54/72（75.0%） | 1/18（5.6%） |
+
+**同步率**统计修改源码的提交中，有多少次同时修改了测试。**Lag-3** 从只改源码、未改测试的提交出发，检查后续三个提交内是否有测试变更能映射到相同模块。后续不足三步的样本单独记录，无法判定映射的样本也不进入命中率分母。
+
+例如，Flask 有 49 次源码变更未同步修改测试，其中 1 次位于窗口末尾，后续不足三步，所以 Lag-3 的分母为 48。命中反映提交顺序和模块关联，不能据此断定作者为某次变更补写了测试。
+
+## 快速开始
+
+以下命令适用于 Windows x64、PowerShell、Git 和 CPython 3.12。请使用 Git 克隆项目，部分测试需要读取仓库的 Git 元数据。
+
+~~~powershell
+git clone https://github.com/nywj07/PyEvoLag.git
 Set-Location PyEvoLag
-```
-
-第一次安装时创建虚拟环境。已有 Python 3.12 的 `.venv` 可跳过第一行。
-
-```powershell
 py -3.12 -m venv .venv
 $python = (Resolve-Path .venv/Scripts/python.exe).Path
 & $python -m pip install --only-binary=:all: -r requirements.lock
 & $python -m pip install --no-index --no-build-isolation -c requirements.lock -e ".[dev]"
 & $python -m pip check
-& $python -I -c "import pyevolag.contracts as c; print(c.__file__)"
-```
+& $python -m pyevolag --help
+~~~
 
-`requirements.lock` 固定 Windows 开发环境的运行库、间接依赖、构建工具及开发工具。第一条安装命令需要访问软件包源，第二条使用已安装的构建工具在本地进行可编辑安装。导入结果应指向当前仓库的 `src/pyevolag/contracts/__init__.py`。无需手动设置 `PYTHONPATH`。
+在项目根目录运行测试。第一条命令用临时小仓库验证分析流程，无需下载三个研究仓库。第二条运行完整测试集。
 
-运行依赖包括 LibCST、SciPy、Pandas 和 Matplotlib。开发依赖包括用于分支覆盖率的 coverage 和用于性能采样的 psutil。仅需运行依赖时，可在独立环境中执行 `python -m pip install -c requirements.lock -e .`。
+~~~powershell
+& $python -m unittest tests.acceptance.test_micro_repo -v
+& $python -m unittest discover -s tests -v
+~~~
 
-## 运行契约测试
+## 分析 Requests
 
-在仓库根目录执行以下 PowerShell 命令。
+如果只想查看已有结果，可以直接打开[月度指标](docs/checkpoints/requests-v2/monthly_metrics.csv)、[函数事件](docs/checkpoints/requests-v2/function_events.csv)和[图表](docs/checkpoints/requests-v2/figures/)。
 
-```powershell
-$python = (Resolve-Path .venv/Scripts/python.exe).Path
-& $python -m unittest discover -s tests/unit/contracts -p "test_*.py" -v
-```
+自行运行时需要完整的上游 Git 历史。以下示例在首次运行时使用，已有完整副本可跳过克隆，注册时指定实际目录。
 
-确认输出中发现了测试且结果为 `OK`。测试使用内存中的提交与文件字节，无需下载研究仓库。GitHub Actions 在 Windows 上检查安装、协议导入和契约测试。开发时从最新的 `origin/main` 建立功能分支，通过 PR 合入 `main`。
+~~~powershell
+git clone https://github.com/psf/requests.git repos/requests
+& $python -m pyevolag register requests repos/requests
+& $python -m pyevolag preflight --config configs/study.toml --repo requests
+~~~
 
-## 目录约定
+预检成功后运行分析并导出。导出目标目录必须尚未存在。
 
-| 路径 | 内容 | 维护 |
-| --- | --- | --- |
-| `src/pyevolag/contracts/`、`app/`、`analysis/`、`tracking/` | 数据契约、流程控制、源码分析和函数追踪 | A |
-| `src/pyevolag/mining/`、`storage/` | Git 采集、SQLite 读写与恢复，迁移脚本放在 `storage/migrations/` | B |
-| `src/pyevolag/statistics/`、`reporting/` | 指标计算、报表和绘图 | C 维护，`statistics/rq2.py` 由 A 负责 |
-| `src/pyevolag/web/` | 可选 Web 功能预留目录 | M4 |
-| `configs/` | 实验参数、微型仓库配置与模块映射 | A 维护通用配置，C 维护模块映射 |
-| `tests/` | `fixtures/` 放样例，`unit/`、`integration/`、`acceptance/` 分别放单元、集成和验收测试 | 各模块负责人 |
-| `experiments/` | 可复现的脚本、脱敏样例和核验摘要 | A 使用 `validation/`，B 使用 `perf/`，C 使用 `cochange/` |
-| `notebooks/` | 统计复算与结果分析 | 按任务维护 |
-| `.github/workflows/` | 自动化测试 | A |
-| `docs/` | 技术设计与协作清单 | 共同维护 |
+~~~powershell
+& $python -m pyevolag run --config configs/study.toml --repo requests
+& $python -m pyevolag export --study python-evolution-2023-2025-v2 --repo requests --out results/requests
+~~~
 
-空目录用 `.gitkeep` 占位，加入正式文件后可移除。Python 包与测试目录保留 `__init__.py`。
+本地数据库和运行配置保存在 `.pyevolag/`。默认配置读取上游 `HEAD`，重新克隆时它可能已经变化。要复现表中的结果，请在预检前按[冻结记录](docs/checkpoints/requests-v2/freeze.json)固定上游提交，并按照[复现说明](docs/checkpoints/requests-v2/README.md)核对配置和提交序列。
 
-## 本地文件
+Flask 和 Click 分别使用 [study-flask.toml](configs/study-flask.toml) 和 [study-click.toml](configs/study-click.toml)。[双库复现说明](docs/checkpoints/A07/README.md)列出了运行命令和数据库下载位置。
 
-- 个人进度、日志和草稿放在 `worklog/A/`、`worklog/B/` 或 `worklog/C/`。脱敏后可同步到对应的 `baceup_A`、`baceup_B`、`baceup_C` 分支。备份分支不合入主线。
-- 本地实验输出放在 `results/`，被分析的仓库放在项目外或 `repos/`。禁止提交凭据、数据库和第三方仓库副本。
-- 正式代码、配置、测试和复现说明随功能提交。主线运行不得依赖个人记录。
+## 项目结构
 
-## 项目资料
-
-- [项目总体技术设计方案](docs/PyEvoLag-项目总体技术设计方案-v3.md)
-- [团队分工与协作清单](docs/TEAM_WORKLOAD-v2.md)
+| 目录 | 内容 |
+| --- | --- |
+| [src/pyevolag/](src/pyevolag/) | 命令行、Git 采集、函数分析与追踪、存储、统计和报表 |
+| [configs/](configs/) | 研究窗口、分析阈值、源码与测试路径及模块映射 |
+| [tests/](tests/) | 单元测试、集成测试、验收测试与测试数据 |
+| [experiments/](experiments/) | 性能测量、提交抽查和实验结果核验 |
+| [docs/checkpoints/](docs/checkpoints/) | 已发布的实验表格、图表、配置、校验摘要和复现说明 |

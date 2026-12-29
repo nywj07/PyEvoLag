@@ -1,7 +1,9 @@
 # Personal work records and local checkouts
 /worklog/
 /repos/
-/PyEvoLag-baceup_*/
+/PyEvoLag-backup_*/
+/docs/GUIDE_?-v8.md
+/docs/ROADMAP_?-v2.md
 /GUIDE_*.md
 
 # Generated experiment data. Keep the shared results directory.
